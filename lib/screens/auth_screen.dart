@@ -16,6 +16,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _passwordCtrl = TextEditingController();
   final _confirmPasswordCtrl = TextEditingController();
 
+  bool _isLogin = false;        // ← toggles between login and register
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
   bool _loading = false;
@@ -30,6 +31,19 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
+  // ── Clears the form when toggling between login and register
+  void _toggleMode() {
+    setState(() {
+      _isLogin = !_isLogin;
+      _errorMessage = null;
+      _formKey.currentState?.reset();
+      _nameCtrl.clear();
+      _emailCtrl.clear();
+      _passwordCtrl.clear();
+      _confirmPasswordCtrl.clear();
+    });
+  }
+
   Future<void> _submit() async {
     setState(() => _errorMessage = null);
 
@@ -38,14 +52,24 @@ class _AuthScreenState extends State<AuthScreen> {
     setState(() => _loading = true);
 
     try {
-      await AuthService.signUp(
-        email: _emailCtrl.text.trim(),
-        password: _passwordCtrl.text,
-        name: _nameCtrl.text.trim(),
-      );
+      if (_isLogin) {
+        // ── Login path
+        await AuthService.signIn(
+          email: _emailCtrl.text.trim(),
+          password: _passwordCtrl.text,
+        );
+      } else {
+        // ── Register path
+        await AuthService.signUp(
+          email: _emailCtrl.text.trim(),
+          password: _passwordCtrl.text,
+          name: _nameCtrl.text.trim(),
+        );
+      }
 
       if (!mounted) return;
 
+      // Both login and register go to document list on success
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => const DocumentListScreen(),
@@ -83,42 +107,48 @@ class _AuthScreenState extends State<AuthScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
 
-                      // ── Header
-                      const Text(
-                        'Create Account',
-                        style: TextStyle(
+                      // ── Header — changes based on mode
+                      Text(
+                        _isLogin ? 'Welcome Back' : 'Create Account',
+                        style: const TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Fill in the details below to get started',
-                        style: TextStyle(color: Colors.grey),
+                      Text(
+                        _isLogin
+                            ? 'Sign in to continue editing'
+                            : 'Fill in the details below to get started',
+                        style: const TextStyle(color: Colors.grey),
                       ),
                       const SizedBox(height: 32),
 
-                      // ── Name
-                      TextFormField(
-                        controller: _nameCtrl,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Full Name',
-                          hintText: 'John Doe',
-                          prefixIcon: Icon(Icons.person_outline),
-                          border: OutlineInputBorder(),
+                      // ── Name field — only shown on register
+                      if (!_isLogin) ...[
+                        TextFormField(
+                          controller: _nameCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'Full Name',
+                            hintText: 'John Doe',
+                            prefixIcon: Icon(Icons.person_outline),
+                            border: OutlineInputBorder(),
+                          ),
+                          validator: (value) {
+                            if (!_isLogin) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Name is required';
+                              }
+                              if (value.trim().length < 2) {
+                                return 'Name must be at least 2 characters';
+                              }
+                            }
+                            return null;
+                          },
                         ),
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Name is required';
-                          }
-                          if (value.trim().length < 2) {
-                            return 'Name must be at least 2 characters';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 16),
+                        const SizedBox(height: 16),
+                      ],
 
                       // ── Email
                       TextFormField(
@@ -167,7 +197,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           if (value == null || value.isEmpty) {
                             return 'Password is required';
                           }
-                          if (value.length < 6) {
+                          if (!_isLogin && value.length < 6) {
                             return 'Password must be at least 6 characters';
                           }
                           return null;
@@ -175,38 +205,42 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      // ── Confirm Password
-                      TextFormField(
-                        controller: _confirmPasswordCtrl,
-                        obscureText: _obscureConfirm,
-                        decoration: InputDecoration(
-                          labelText: 'Confirm Password',
-                          prefixIcon: const Icon(Icons.lock_outline),
-                          border: const OutlineInputBorder(),
-                          suffixIcon: IconButton(
-                            onPressed: () {
-                              setState(() {
-                                _obscureConfirm = !_obscureConfirm;
-                              });
-                            },
-                            icon: Icon(
-                              _obscureConfirm
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
+                      // ── Confirm password — only shown on register
+                      if (!_isLogin) ...[
+                        TextFormField(
+                          controller: _confirmPasswordCtrl,
+                          obscureText: _obscureConfirm,
+                          decoration: InputDecoration(
+                            labelText: 'Confirm Password',
+                            prefixIcon: const Icon(Icons.lock_outline),
+                            border: const OutlineInputBorder(),
+                            suffixIcon: IconButton(
+                              onPressed: () {
+                                setState(() {
+                                  _obscureConfirm = !_obscureConfirm;
+                                });
+                              },
+                              icon: Icon(
+                                _obscureConfirm
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
                             ),
                           ),
+                          validator: (value) {
+                            if (!_isLogin) {
+                              if (value == null || value.isEmpty) {
+                                return 'Please confirm your password';
+                              }
+                              if (value != _passwordCtrl.text) {
+                                return 'Passwords do not match';
+                              }
+                            }
+                            return null;
+                          },
                         ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Please confirm your password';
-                          }
-                          if (value != _passwordCtrl.text) {
-                            return 'Passwords do not match';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 24),
+                        const SizedBox(height: 16),
+                      ],
 
                       // ── Error message
                       if (_errorMessage != null)
@@ -236,7 +270,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                         ),
 
-                      // ── Register button
+                      // ── Submit button
                       SizedBox(
                         height: 48,
                         child: ElevatedButton(
@@ -257,24 +291,31 @@ class _AuthScreenState extends State<AuthScreen> {
                                     ),
                                   ),
                                 )
-                              : const Text(
-                                  'Create Account',
-                                  style: TextStyle(fontSize: 16),
+                              // ← ternary operator — button text changes based on mode
+                              : Text(
+                                  _isLogin ? 'Sign In' : 'Create Account',
+                                  style: const TextStyle(fontSize: 16),
                                 ),
                         ),
                       ),
                       const SizedBox(height: 16),
 
-                      // ── Sign in link
+                      // ── Toggle between login and register
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Text('Already have an account? '),
+                          // ← ternary operator — text changes based on mode
+                          Text(
+                            _isLogin
+                                ? "Don't have an account? "
+                                : 'Already have an account? ',
+                            style: const TextStyle(color: Colors.grey),
+                          ),
                           TextButton(
-                            onPressed: () {
-                              // US-02 — login screen comes next
-                            },
-                            child: const Text('Sign in'),
+                            onPressed: _toggleMode,
+                            child: Text(
+                              _isLogin ? 'Sign up' : 'Sign in',
+                            ),
                           ),
                         ],
                       ),
