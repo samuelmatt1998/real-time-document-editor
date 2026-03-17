@@ -1,4 +1,3 @@
-// lib/screens/document_list_screen.dart
 import 'package:flutter/material.dart';
 import '../models/document.dart';
 import '../services/auth_service.dart';
@@ -13,12 +12,9 @@ class DocumentListScreen extends StatefulWidget {
 }
 
 class _DocumentListScreenState extends State<DocumentListScreen> {
-  // The list of documents — starts empty, gets populated on load
   List<Document> _docs = [];
   bool _loading = true;
 
-  // initState runs once when the screen first appears
-  // This is where we kick off the initial data fetch
   @override
   void initState() {
     super.initState();
@@ -26,21 +22,36 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
   }
 
   Future<void> _loadDocs() async {
-    // Show spinner while loading
     setState(() => _loading = true);
     try {
       final docs = await DocumentService.fetchDocuments();
-      // mounted check — user might have navigated away
       if (mounted) setState(() => _docs = docs);
     } catch (e) {
       
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to load documents')),
+          SnackBar(
+            content: Text('Error: $e'),
+            duration: const Duration(seconds: 10),
+          ),
         );
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _createDoc() async {
+    try {
+      await DocumentService.createDocument();
+      if (!mounted) return;
+      _loadDocs();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to create document: $e')),
+        );
+      }
     }
   }
 
@@ -52,7 +63,6 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
     );
   }
 
-  // Helper — returns Owned or Shared based on who created the doc
   String _badge(Document doc) =>
       doc.ownerId == AuthService.currentUserId ? 'Owned' : 'Shared';
 
@@ -72,7 +82,6 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
             ),
             child: Row(
               children: [
-                // App name
                 const Text(
                   'Collab Editor',
                   style: TextStyle(
@@ -81,7 +90,6 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
                   ),
                 ),
                 const Spacer(),
-                // Current user email
                 Text(
                   AuthService.currentUserEmail ?? '',
                   style: const TextStyle(
@@ -90,7 +98,6 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
                   ),
                 ),
                 const SizedBox(width: 16),
-                // Logout button
                 TextButton.icon(
                   onPressed: _signOut,
                   icon: const Icon(Icons.logout, size: 18),
@@ -127,12 +134,17 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
                                 ),
                               ),
                               const SizedBox(height: 4),
-                              // Document count — updates when list loads
                               Text(
                                 '${_docs.length} document${_docs.length != 1 ? "s" : ""}',
                                 style: const TextStyle(color: Colors.grey),
                               ),
                             ],
+                          ),
+                          const Spacer(),
+                          ElevatedButton.icon(
+                            onPressed: _createDoc,
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text('New Document'),
                           ),
                         ],
                       ),
@@ -147,7 +159,6 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
                           ),
                         )
                       else if (_docs.isEmpty)
-                        // ── Empty state
                         const Expanded(
                           child: Center(
                             child: Column(
@@ -176,8 +187,6 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
                           ),
                         )
                       else
-                        // ── Document list
-                        // ListView.builder — only builds visible items
                         Expanded(
                           child: ListView.builder(
                             itemCount: _docs.length,
@@ -202,9 +211,6 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
   }
 }
 
-// ── Document tile widget
-// Extracted as a separate widget to keep the list code clean
-// This is what #20 Extracting Widgets taught you
 class _DocTile extends StatelessWidget {
   final Document doc;
   final String badge;
@@ -227,7 +233,6 @@ class _DocTile extends StatelessWidget {
           horizontal: 20,
           vertical: 12,
         ),
-        // Document icon
         leading: Container(
           width: 42,
           height: 42,
@@ -240,7 +245,6 @@ class _DocTile extends StatelessWidget {
             color: Colors.blue.shade400,
           ),
         ),
-        // Document title
         title: Text(
           doc.title,
           style: const TextStyle(
@@ -248,10 +252,8 @@ class _DocTile extends StatelessWidget {
             fontSize: 15,
           ),
         ),
-        // Badge + last edited
         subtitle: Row(
           children: [
-            // Owned or Shared badge
             Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: 8,
@@ -275,7 +277,6 @@ class _DocTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // Last edited time
             Text(
               'Edited ${_timeAgo(doc.updatedAt)}',
               style: const TextStyle(
@@ -293,7 +294,6 @@ class _DocTile extends StatelessWidget {
     );
   }
 
-  // Simple time ago without a package
   String _timeAgo(DateTime date) {
     final diff = DateTime.now().difference(date);
     if (diff.inMinutes < 1) return 'just now';

@@ -50,4 +50,17 @@ class DocumentService {
     list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return list;
   }
+  static Future<Document> createDocument() async {
+  final row = await _client
+      .from('documents')
+      .insert({
+        'title': 'Untitled Document',
+        'content': '',
+        'owner_id': AuthService.currentUserId,
+        'last_edited_by': AuthService.currentUserEmail,
+      })
+      .select()
+      .single();
+  return Document.fromJson(row);
+}
 }
