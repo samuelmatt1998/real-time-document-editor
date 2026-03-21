@@ -3,6 +3,7 @@ import '../models/document.dart';
 import '../services/auth_service.dart';
 import '../services/document_service.dart';
 import 'auth_screen.dart';
+import 'editor_screen.dart';
 
 class DocumentListScreen extends StatefulWidget {
   const DocumentListScreen({super.key});
@@ -251,6 +252,15 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
                                     doc: doc,
                                     badge: _badge(doc),
                                     isOwner: doc.ownerId == AuthService.currentUserId,
+                                    onTap: () async {
+                                      await Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => EditorScreen(document: doc),
+                                        ),
+                                      );
+                                      // Reload list when coming back — title might have changed
+                                      _loadDocs();
+                                    },
                                     onDelete: doc.ownerId == AuthService.currentUserId
                                         ? () => _deleteDoc(doc)
                                         : null,
@@ -375,6 +385,7 @@ class _DocTile extends StatelessWidget {
   final bool isOwner;
   final VoidCallback? onDelete;
   final VoidCallback? onRename;
+  final VoidCallback? onTap;
 
   const _DocTile({
     required this.doc,
@@ -382,6 +393,7 @@ class _DocTile extends StatelessWidget {
     required this.isOwner,
     this.onDelete,
     this.onRename,
+    this.onTap,
   });
 
   @override
@@ -481,9 +493,7 @@ class _DocTile extends StatelessWidget {
             const Icon(Icons.chevron_right, color: Colors.grey),
           ],
         ),
-        onTap: () {
-          // US-07 — opens editor, coming later
-        },
+        onTap: onTap,
       ),
     );
   }
