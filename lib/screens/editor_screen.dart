@@ -5,6 +5,8 @@ import 'package:flutter_quill/flutter_quill.dart';
 import '../models/document.dart' as app;
 import '../services/document_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/collaborator.dart';
+import '../services/auth_service.dart';
 
 class EditorScreen extends StatefulWidget {
   final app.Document document;
@@ -26,6 +28,9 @@ class _EditorScreenState extends State<EditorScreen> {
   Timer? _saveTimer;
   bool _saving = false;
 
+  bool _showCollab = false;
+  bool _isOwner = false;
+
   @override
   void initState() {
     super.initState();
@@ -34,6 +39,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _quillCtrl = _buildQuillController(_doc.content);
     _quillCtrl.addListener(_onContentChanged);
     _titleCtrl.addListener(_onTitleChanged);
+    _isOwner = _doc.ownerId == AuthService.currentUserId;
     _subscribeRealtime(); 
   }
 
@@ -241,6 +247,20 @@ class _EditorScreenState extends State<EditorScreen> {
                               ],
                             ),
                 ),
+                const SizedBox(width: 12),
+const VerticalDivider(width: 1, indent: 12, endIndent: 12),
+const SizedBox(width: 8),
+TextButton.icon(
+  onPressed: () => setState(() => _showCollab = !_showCollab),
+  icon: const Icon(Icons.people_outline, size: 16),
+  label: const Text('Collaborators'),
+  style: TextButton.styleFrom(
+    backgroundColor: _showCollab
+        ? Colors.blue.withOpacity(0.1)
+        : Colors.transparent,
+    foregroundColor: _showCollab ? Colors.blue : Colors.grey,
+  ),
+),
               ],
             ),
           ),
@@ -288,25 +308,39 @@ class _EditorScreenState extends State<EditorScreen> {
 
           // ── Editor body
           Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 48,
-                    vertical: 48,
-                  ),
-                  // US-13: placeholder text built into Quill
-                  child: QuillEditor.basic(
-                    controller: _quillCtrl,
-                    config: const QuillEditorConfig(
-                      placeholder: 'Start writing...',
-                      expands: true,
-                      padding: EdgeInsets.zero,
+            child: Row(
+              children: [
+                // Editor
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 48,
+                          vertical: 48,
+                        ),
+                        child: QuillEditor.basic(
+                          controller: _quillCtrl,
+                          config: const QuillEditorConfig(
+                            placeholder: 'Start writing...',
+                            expands: true,
+                            padding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+
+                // Collaborator panel
+                if (_showCollab)
+                  _CollaboratorPanel(
+                    documentId: _doc.id,
+                    isOwner: _isOwner,
+                    onClose: () => setState(() => _showCollab = false),
+                  ),
+              ],
             ),
           ),
 
@@ -315,3 +349,307 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 }
+
+//####################################
+class _CollaboratorPanel extends StatefulWidget {
+  final String documentId;
+  final bool isOwner;
+  final VoidCallback onClose;
+
+  const _CollaboratorPanel({
+    required this.documentId,
+    required this.isOwner,
+    required this.onClose,
+  });
+
+  @override
+  State<_CollaboratorPanel> createState() => _CollaboratorPanelState();
+}
+
+class _CollaboratorPanelState extends State<_CollaboratorPanel> {
+  List<Collaborator> _collabs = [];
+  bool _loading = true;
+  final _emailCtrl = TextEditingController();
+  bool _adding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    
+    setState(() => _loading = true);
+    try {
+      final collabs =
+          await DocumentService.fetchCollaborators(widget.documentId);
+          
+      if (mounted) setState(() => _collabs = collabs);
+    } catch (e) {
+    
+  } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _addCollab() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty) return;
+    setState(() => _adding = true);
+    try {
+      await DocumentService.addCollaborator(widget.documentId, email);
+      _emailCtrl.clear();
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Collaborator added')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+  }
+
+  Future<void> _remove(Collaborator c) async {
+    try {
+      await DocumentService.removeCollaborator(c.id);
+      setState(() => _collabs.removeWhere((x) => x.id == c.id));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Collaborator removed')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to remove collaborator')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 280,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          left: BorderSide(color: Colors.grey.shade200),
+        ),
+      ),
+      child: Column(
+        children: [
+          // Header
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 12,
+            ),
+            child: Row(
+              children: [
+                const Text(
+                  'Collaborators',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: widget.onClose,
+                  icon: const Icon(Icons.close, size: 18),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              ],
+            ),
+          ),
+
+          const Divider(height: 1),
+
+          // Add collaborator — owner only
+          if (widget.isOwner)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'INVITE BY EMAIL',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _emailCtrl,
+                          style: const TextStyle(fontSize: 13),
+                          decoration: InputDecoration(
+                            hintText: 'user@example.com',
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          onSubmitted: (_) => _addCollab(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 38,
+                        child: ElevatedButton(
+                          onPressed: _adding ? null : _addCollab,
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                            ),
+                          ),
+                          child: _adding
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.5,
+                                    valueColor: AlwaysStoppedAnimation(
+                                      Colors.white,
+                                    ),
+                                  ),
+                                )
+                              : const Text('Add'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${_collabs.length}/10 collaborators',
+                    style: const TextStyle(
+                      color: Colors.grey,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          const Divider(height: 1),
+
+          // Collaborator list
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _collabs.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No collaborators yet',
+                          style: TextStyle(
+                            color: Colors.grey,
+                            fontSize: 13,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.all(12),
+                        itemCount: _collabs.length,
+                        separatorBuilder: (_, __) =>
+                            const SizedBox(height: 4),
+                        itemBuilder: (ctx, i) {
+                          final c = _collabs[i];
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor: Colors.blue.shade50,
+                                  child: Text(
+                                    (c.name ?? c.email ?? '?')[0]
+                                        .toUpperCase(),
+                                    style: TextStyle(
+                                      color: Colors.blue.shade700,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (c.name != null)
+                                        Text(
+                                          c.name!,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      Text(
+                                        c.email ?? c.userId,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey.shade600,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (widget.isOwner)
+                                  IconButton(
+                                    onPressed: () => _remove(c),
+                                    icon: const Icon(
+                                      Icons.remove_circle_outline,
+                                      size: 16,
+                                      color: Colors.red,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                    tooltip: 'Remove',
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+//####################################
