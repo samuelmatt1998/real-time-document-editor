@@ -69,4 +69,11 @@ static Future<void> deleteDocument(String id) async {
       .delete()
       .eq('id', id);
 }
+
+static Future<void> renameDocument(String id, String newTitle) async {
+  await _client
+      .from('documents')
+      .update({'title': newTitle.trim()})
+      .eq('id', id);
+}
 }
