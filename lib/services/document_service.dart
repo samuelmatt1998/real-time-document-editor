@@ -1,6 +1,6 @@
 // lib/services/document_service.dart
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../models/document.dart';
+import '../models/document.dart' as app;
 import 'auth_service.dart';
 
 class DocumentService {
@@ -8,7 +8,7 @@ class DocumentService {
 
     // Fetches all documents the current user can access
     // This includes documents they own AND documents shared with them
-    static Future<List<Document>> fetchDocuments() async {
+    static Future<List<app.Document>> fetchDocuments() async {
       final uid = AuthService.currentUserId!;
 
       // Step 1 — get documents owned by this user
@@ -39,9 +39,9 @@ class DocumentService {
       }
 
       // Step 4 — combine owned and shared, remove duplicates
-      final all = <String, Document>{};
+      final all = <String, app.Document>{};
       for (final row in [...(owned as List), ...shared]) {
-        final doc = Document.fromJson(row as Map<String, dynamic>);
+        final doc = app.Document.fromJson(row as Map<String, dynamic>);
         all[doc.id] = doc;
       }
 
@@ -50,7 +50,7 @@ class DocumentService {
       list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       return list;
     }
-    static Future<Document> createDocument() async {
+    static Future<app.Document> createDocument() async {
     final row = await _client
         .from('documents')
         .insert({
@@ -61,7 +61,7 @@ class DocumentService {
         })
         .select()
         .single();
-    return Document.fromJson(row);
+    return app.Document.fromJson(row);
   }
   static Future<void> deleteDocument(String id) async {
     await _client
@@ -77,13 +77,13 @@ class DocumentService {
         .eq('id', id);
   }
 
-  static Future<Document> fetchDocument(String id) async {
+  static Future<app.Document> fetchDocument(String id) async {
     final row = await _client
         .from('documents')
         .select()
         .eq('id', id)
         .single();
-    return Document.fromJson(row);
+    return app.Document.fromJson(row);
   }
 
   static Future<void> updateTitle(String id, String title) async {
@@ -101,5 +101,33 @@ class DocumentService {
           'last_edited_by': AuthService.currentUserEmail,
         })
         .eq('id', id);
+  }
+
+    static RealtimeChannel subscribeToDocument(
+    String documentId,
+    void Function(app.Document) onUpdate,
+  ) {
+    final channel = _client
+        .channel('document_$documentId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'documents',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'id',
+            value: documentId,
+          ),
+          callback: (payload) {
+            final doc = app.Document.fromJson(payload.newRecord);
+            onUpdate(doc);
+          },
+        )
+        .subscribe();
+    return channel;
+  }
+
+  static Future<void> unsubscribe(RealtimeChannel channel) async {
+    await _client.removeChannel(channel);
   }
 }

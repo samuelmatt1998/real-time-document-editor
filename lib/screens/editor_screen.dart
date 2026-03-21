@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import '../models/document.dart' as app;
 import '../services/document_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class EditorScreen extends StatefulWidget {
   final app.Document document;
@@ -18,6 +19,10 @@ class _EditorScreenState extends State<EditorScreen> {
   late TextEditingController _titleCtrl;
   late QuillController _quillCtrl;
 
+  RealtimeChannel? _realtimeChannel;
+  bool _syncing = false;
+  bool _localChange = false;
+
   Timer? _saveTimer;
   bool _saving = false;
 
@@ -29,7 +34,46 @@ class _EditorScreenState extends State<EditorScreen> {
     _quillCtrl = _buildQuillController(_doc.content);
     _quillCtrl.addListener(_onContentChanged);
     _titleCtrl.addListener(_onTitleChanged);
+    _subscribeRealtime(); 
   }
+
+  void _subscribeRealtime() {
+  _realtimeChannel = DocumentService.subscribeToDocument(
+    _doc.id,
+    (updatedDoc) {
+      if (!mounted) return;
+
+      // Skip if this update was triggered by us
+      if (_localChange) {
+        _localChange = false;
+        return;
+      }
+
+      setState(() {
+        _syncing = true;
+        _doc = updatedDoc;
+      });
+
+      // Update editor content with incoming changes
+      _quillCtrl.removeListener(_onContentChanged);
+      final incoming = _buildQuillController(updatedDoc.content);
+      _quillCtrl.document = incoming.document;
+      _quillCtrl.addListener(_onContentChanged);
+
+      // Update title if changed
+      if (updatedDoc.title != _titleCtrl.text) {
+        _titleCtrl.removeListener(_onTitleChanged);
+        _titleCtrl.text = updatedDoc.title;
+        _titleCtrl.addListener(_onTitleChanged);
+      }
+
+      // Hide syncing indicator after 1 second
+      Future.delayed(const Duration(seconds: 1), () {
+        if (mounted) setState(() => _syncing = false);
+      });
+    },
+  );
+}
 
   @override
   void dispose() {
@@ -38,6 +82,9 @@ class _EditorScreenState extends State<EditorScreen> {
     _titleCtrl.removeListener(_onTitleChanged);
     _quillCtrl.dispose();
     _titleCtrl.dispose();
+    if (_realtimeChannel != null) {
+      DocumentService.unsubscribe(_realtimeChannel!);
+    }
     super.dispose();
   }
 
@@ -63,7 +110,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void _onContentChanged() {
     _saveTimer?.cancel();
     _saveTimer = Timer(
-      const Duration(milliseconds: 600),
+      const Duration(milliseconds: 600),// change to seconds:value for testing real time loading and remove after testing
       _saveContent,
     );
   }
@@ -71,30 +118,31 @@ class _EditorScreenState extends State<EditorScreen> {
   void _onTitleChanged() {
     _saveTimer?.cancel();
     _saveTimer = Timer(
-      const Duration(milliseconds: 800),
+      const Duration(milliseconds: 800),// change to seconds:value for testing real time loading and remove after testing
       _saveTitle,
     );
   }
 
   Future<void> _saveContent() async {
-    if (!mounted) return;
-    setState(() => _saving = true);
-    try {
-      // Convert Delta to JSON string for storage
-      final deltaJson = jsonEncode(
-        _quillCtrl.document.toDelta().toJson(),
-      );
-      await DocumentService.updateContent(_doc.id, deltaJson);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Save failed — check connection')),
+      if (!mounted) return;
+      setState(() => _saving = true);
+      _localChange = true; 
+      try {
+        final deltaJson = jsonEncode(
+          _quillCtrl.document.toDelta().toJson(),
         );
+        await DocumentService.updateContent(_doc.id, deltaJson);
+      } catch (_) {
+        _localChange = false; 
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Save failed — check connection')),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _saving = false);
       }
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
-  }
 
   Future<void> _saveTitle() async {
     if (_titleCtrl.text.trim().isEmpty) return;
@@ -150,47 +198,48 @@ class _EditorScreenState extends State<EditorScreen> {
                 const SizedBox(width: 12),
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 200),
-                  child: _saving
+                  child: _syncing
                       ? Row(
-                          key: const ValueKey('saving'),
+                          key: const ValueKey('syncing'),
                           mainAxisSize: MainAxisSize.min,
                           children: const [
-                            SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.5,
-                              ),
-                            ),
+                            Icon(Icons.sync, size: 14, color: Colors.orange),
                             SizedBox(width: 6),
                             Text(
-                              'Saving',
-                              style: TextStyle(
-                                color: Colors.grey,
-                                fontSize: 12,
-                              ),
+                              'Syncing',
+                              style: TextStyle(color: Colors.orange, fontSize: 12),
                             ),
                           ],
                         )
-                      : Row(
-                          key: const ValueKey('saved'),
-                          mainAxisSize: MainAxisSize.min,
-                          children: const [
-                            Icon(
-                              Icons.cloud_done_outlined,
-                              size: 14,
-                              color: Colors.green,
+                      : _saving
+                          ? Row(
+                              key: const ValueKey('saving'),
+                              mainAxisSize: MainAxisSize.min,
+                              children: const [
+                                SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(strokeWidth: 1.5),
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Saving',
+                                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                                ),
+                              ],
+                            )
+                          : Row(
+                              key: const ValueKey('saved'),
+                              mainAxisSize: MainAxisSize.min,
+                              children: const [
+                                Icon(Icons.cloud_done_outlined, size: 14, color: Colors.green),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Saved',
+                                  style: TextStyle(color: Colors.green, fontSize: 12),
+                                ),
+                              ],
                             ),
-                            SizedBox(width: 6),
-                            Text(
-                              'Saved',
-                              style: TextStyle(
-                                color: Colors.green,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
                 ),
               ],
             ),
