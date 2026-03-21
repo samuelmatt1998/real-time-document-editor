@@ -63,4 +63,10 @@ class DocumentService {
       .single();
   return Document.fromJson(row);
 }
+static Future<void> deleteDocument(String id) async {
+  await _client
+      .from('documents')
+      .delete()
+      .eq('id', id);
+}
 }
