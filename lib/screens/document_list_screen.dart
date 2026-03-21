@@ -14,11 +14,29 @@ class DocumentListScreen extends StatefulWidget {
 class _DocumentListScreenState extends State<DocumentListScreen> {
   List<Document> _docs = [];
   bool _loading = true;
+  final _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+
+  // Filters _docs in memory — no DB call needed
+  List<Document> get _filtered => _docs
+      .where((d) => d.title
+          .toLowerCase()
+          .contains(_searchQuery.toLowerCase()))
+      .toList();
 
   @override
   void initState() {
     super.initState();
     _loadDocs();
+    _searchCtrl.addListener(() {
+    setState(() => _searchQuery = _searchCtrl.text);
+  });
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadDocs() async {
@@ -149,7 +167,38 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
                         ],
                       ),
 
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
+
+                      // ── Search bar
+                      TextField(
+                        controller: _searchCtrl,
+                        decoration: InputDecoration(
+                          hintText: 'Search documents...',
+                          prefixIcon: const Icon(Icons.search, color: Colors.grey),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  onPressed: () => _searchCtrl.clear(),
+                                  icon: const Icon(Icons.close, color: Colors.grey),
+                                )
+                              : null,
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: Colors.grey.shade300),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: Colors.grey.shade300),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: Colors.blue),
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 16),
 
                       // ── List or loading state
                       if (_loading)
@@ -158,40 +207,46 @@ class _DocumentListScreenState extends State<DocumentListScreen> {
                             child: CircularProgressIndicator(),
                           ),
                         )
-                      else if (_docs.isEmpty)
-                        const Expanded(
-                          child: Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.description_outlined,
-                                  size: 64,
-                                  color: Colors.grey,
-                                ),
-                                SizedBox(height: 16),
-                                Text(
-                                  'No documents yet',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w600,
+                      else if (_filtered.isEmpty)
+                          Expanded(
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _searchQuery.isNotEmpty
+                                        ? Icons.search_off
+                                        : Icons.description_outlined,
+                                    size: 64,
+                                    color: Colors.grey,
                                   ),
-                                ),
-                                SizedBox(height: 8),
-                                Text(
-                                  'Create your first document to get started',
-                                  style: TextStyle(color: Colors.grey),
-                                ),
-                              ],
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    _searchQuery.isNotEmpty
+                                        ? 'No documents matching "$_searchQuery"'
+                                        : 'No documents yet',
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    _searchQuery.isNotEmpty
+                                        ? 'Try a different search term'
+                                        : 'Create your first document to get started',
+                                    style: const TextStyle(color: Colors.grey),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        )
+                          )
                       else
                         Expanded(
                           child: ListView.builder(
-                            itemCount: _docs.length,
+                            itemCount:_filtered.length,
                             itemBuilder: (context, index) {
-                              final doc = _docs[index];
+                              final doc = _filtered[index];
                               return _DocTile(
                                   doc: doc,
                                   badge: _badge(doc),
