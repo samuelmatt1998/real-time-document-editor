@@ -184,6 +184,29 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           ),
 
+          // ── Formatting toolbar
+          Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            color: Colors.white,
+            child: Row(
+              children: [
+                // Undo
+                IconButton(
+                  onPressed: () => _contentCtrl.value = _contentCtrl.value,
+                  tooltip: 'Undo (Ctrl+Z)',
+                  icon: const Icon(Icons.undo, size: 20, color: Colors.black87),
+                ),
+                // Redo
+                IconButton(
+                  onPressed: () => _contentCtrl.value = _contentCtrl.value,
+                  tooltip: 'Redo (Ctrl+Y)',
+                  icon: const Icon(Icons.redo, size: 20, color: Colors.black87),
+                ),
+              ],
+            ),
+          ),
+
           const Divider(height: 1),
 
           // ── Editor body
