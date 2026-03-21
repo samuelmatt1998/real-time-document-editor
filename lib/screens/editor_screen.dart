@@ -1,12 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import '../models/document.dart';
-import '../services/auth_service.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import '../models/document.dart' as app;
 import '../services/document_service.dart';
 
 class EditorScreen extends StatefulWidget {
-  final Document document;
-
+  final app.Document document;
   const EditorScreen({super.key, required this.document});
 
   @override
@@ -14,9 +14,9 @@ class EditorScreen extends StatefulWidget {
 }
 
 class _EditorScreenState extends State<EditorScreen> {
-  late Document _doc;
+  late app.Document _doc;
   late TextEditingController _titleCtrl;
-  late TextEditingController _contentCtrl;
+  late QuillController _quillCtrl;
 
   Timer? _saveTimer;
   bool _saving = false;
@@ -26,25 +26,40 @@ class _EditorScreenState extends State<EditorScreen> {
     super.initState();
     _doc = widget.document;
     _titleCtrl = TextEditingController(text: _doc.title);
-    _contentCtrl = TextEditingController(text: _doc.content);
-
-    // Listen for content changes — debounce save
-    _contentCtrl.addListener(_onContentChanged);
+    _quillCtrl = _buildQuillController(_doc.content);
+    _quillCtrl.addListener(_onContentChanged);
     _titleCtrl.addListener(_onTitleChanged);
   }
 
   @override
   void dispose() {
-    // Cancel any pending save timer
     _saveTimer?.cancel();
-    _contentCtrl.removeListener(_onContentChanged);
+    _quillCtrl.removeListener(_onContentChanged);
     _titleCtrl.removeListener(_onTitleChanged);
-    _contentCtrl.dispose();
+    _quillCtrl.dispose();
     _titleCtrl.dispose();
     super.dispose();
   }
 
-  // ── Debounce — waits 600ms after user stops typing before saving
+  // ── Builds QuillController from saved Delta JSON
+  // Falls back to empty doc if content is plain text or empty
+  QuillController _buildQuillController(String content) {
+    try {
+      if (content.isNotEmpty) {
+        final deltaJson = jsonDecode(content) as List;
+        final doc = Document.fromJson(deltaJson);
+        return QuillController(
+          document: doc,
+          selection: const TextSelection.collapsed(offset: 0),
+        );
+      }
+    } catch (_) {
+      // Old plain text doc — start fresh
+    }
+    return QuillController.basic();
+  }
+
+  // ── Debounce save
   void _onContentChanged() {
     _saveTimer?.cancel();
     _saveTimer = Timer(
@@ -65,7 +80,11 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!mounted) return;
     setState(() => _saving = true);
     try {
-      await DocumentService.updateContent(_doc.id, _contentCtrl.text);
+      // Convert Delta to JSON string for storage
+      final deltaJson = jsonEncode(
+        _quillCtrl.document.toDelta().toJson(),
+      );
+      await DocumentService.updateContent(_doc.id, deltaJson);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -85,7 +104,6 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _goBack() {
-    // Flush any pending saves before leaving
     _saveTimer?.cancel();
     _saveContent();
     _saveTitle();
@@ -106,15 +124,12 @@ class _EditorScreenState extends State<EditorScreen> {
             color: Colors.white,
             child: Row(
               children: [
-                // Back button
                 IconButton(
                   onPressed: _goBack,
                   tooltip: 'Back',
                   icon: const Icon(Icons.arrow_back, size: 20),
                 ),
                 const SizedBox(width: 8),
-
-                // Editable title
                 Expanded(
                   child: TextField(
                     controller: _titleCtrl,
@@ -132,10 +147,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     ),
                   ),
                 ),
-
                 const SizedBox(width: 12),
-
-                // Save status indicator
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 200),
                   child: _saving
@@ -185,25 +197,41 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
 
           // ── Formatting toolbar
+          // US-08: bold, italic, font size
+          // US-17: undo, redo
           Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
             color: Colors.white,
-            child: Row(
-              children: [
-                // Undo
-                IconButton(
-                  onPressed: () => _contentCtrl.value = _contentCtrl.value,
-                  tooltip: 'Undo (Ctrl+Z)',
-                  icon: const Icon(Icons.undo, size: 20, color: Colors.black87),
-                ),
-                // Redo
-                IconButton(
-                  onPressed: () => _contentCtrl.value = _contentCtrl.value,
-                  tooltip: 'Redo (Ctrl+Y)',
-                  icon: const Icon(Icons.redo, size: 20, color: Colors.black87),
-                ),
-              ],
+            child: QuillSimpleToolbar(
+              controller: _quillCtrl,
+              config: const QuillSimpleToolbarConfig(
+                showBoldButton: true,
+                showItalicButton: true,
+                showUnderLineButton: false,
+                showStrikeThrough: false,
+                showInlineCode: false,
+                showColorButton: false,
+                showBackgroundColorButton: false,
+                showClearFormat: false,
+                showAlignmentButtons: false,
+                showLeftAlignment: false,
+                showCenterAlignment: false,
+                showRightAlignment: false,
+                showJustifyAlignment: false,
+                showHeaderStyle: false,
+                showListNumbers: false,
+                showListBullets: false,
+                showListCheck: false,
+                showCodeBlock: false,
+                showQuote: false,
+                showIndent: false,
+                showLink: false,
+                showUndo: true,
+                showRedo: true,
+                showFontSize: true,
+                showDividers: true,
+                showSubscript: false,      
+                showSuperscript: false,
+              ),
             ),
           ),
 
@@ -219,21 +247,13 @@ class _EditorScreenState extends State<EditorScreen> {
                     horizontal: 48,
                     vertical: 48,
                   ),
-                  child: TextField(
-                    controller: _contentCtrl,
-                    maxLines: null,
-                    expands: true,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      height: 1.75,
-                    ),
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      hintText: 'Start writing...',
-                      contentPadding: EdgeInsets.zero,
+                  // US-13: placeholder text built into Quill
+                  child: QuillEditor.basic(
+                    controller: _quillCtrl,
+                    config: const QuillEditorConfig(
+                      placeholder: 'Start writing...',
+                      expands: true,
+                      padding: EdgeInsets.zero,
                     ),
                   ),
                 ),
