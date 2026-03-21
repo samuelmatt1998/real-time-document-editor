@@ -471,11 +471,14 @@ class _DocTile extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Text(
-              'Edited ${_timeAgo(doc.updatedAt)}',
+              doc.lastEditedBy != null
+                  ? 'Edited ${_timeAgo(doc.updatedAt)} by ${doc.lastEditedBy}'
+                  : 'Edited ${_timeAgo(doc.updatedAt)}',
               style: const TextStyle(
                 color: Colors.grey,
                 fontSize: 12,
               ),
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
